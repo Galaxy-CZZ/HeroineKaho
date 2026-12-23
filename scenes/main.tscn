@@ -21,14 +21,19 @@ region_enabled = true
 region_rect = Rect2(0, 0, 3072, 3072)
 
 [node name="Pickups" type="Node2D" parent="."]
+process_mode = 1
 
 [node name="Enemies" type="Node2D" parent="."]
+process_mode = 1
 
 [node name="Projectiles" type="Node2D" parent="."]
+process_mode = 1
 
 [node name="Effects" type="Node2D" parent="."]
+process_mode = 1
 
 [node name="Player" parent="." instance=ExtResource("3")]
+process_mode = 1
 
 [node name="HUD" type="CanvasLayer" parent="."]
 process_mode = 3
