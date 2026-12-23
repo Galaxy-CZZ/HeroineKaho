@@ -1,8 +1,8 @@
 extends Area2D
 
-## 经验宝石与回血便当掉落物
+## 掉落物：经验宝石、回血饭团、全图吸铁石、特摄清屏炸弹
 
-enum PickupType { EXP, HEAL }
+enum PickupType { EXP, HEAL, MAGNET, BOMB }
 
 @export var pickup_type: PickupType = PickupType.EXP
 @export var value: int = 10
@@ -33,7 +33,19 @@ func _apply_visual() -> void:
 		if tex:
 			sprite.texture = tex
 		sprite.modulate = Color.WHITE
-		sprite.scale = Vector2(0.85, 0.85)
+		sprite.scale = Vector2(0.88, 0.88)
+	elif pickup_type == PickupType.MAGNET:
+		var tex := load("res://assets/sprites/pickup_magnet.png")
+		if tex:
+			sprite.texture = tex
+		sprite.modulate = Color.WHITE
+		sprite.scale = Vector2(0.95, 0.95)
+	elif pickup_type == PickupType.BOMB:
+		var tex := load("res://assets/sprites/pickup_bomb.png")
+		if tex:
+			sprite.texture = tex
+		sprite.modulate = Color.WHITE
+		sprite.scale = Vector2(0.95, 0.95)
 	else:
 		var tex := load("res://assets/sprites/pickup_exp.png")
 		if tex:
@@ -58,7 +70,7 @@ func _physics_process(delta: float) -> void:
 	sprite.position.y = sin(_bob_time) * 3.0
 
 	if _target != null and is_instance_valid(_target):
-		_pull_speed = minf(_pull_speed + 980.0 * delta, 760.0)
+		_pull_speed = minf(_pull_speed + 980.0 * delta, 780.0)
 		var dir: Vector2 = (_target.global_position - global_position).normalized()
 		global_position += dir * _pull_speed * delta
 		if global_position.distance_squared_to(_target.global_position) < 26.0 * 26.0:
@@ -70,6 +82,15 @@ func _collect(player: Node2D) -> void:
 		if player.has_method("heal"):
 			player.heal(float(value))
 		AudioManager.play_sfx("heal", -5.0)
+	elif pickup_type == PickupType.MAGNET:
+		for item in get_tree().get_nodes_in_group("pickups"):
+			if item != self and is_instance_valid(item) and item.get("pickup_type") == PickupType.EXP:
+				item.attract_to(player)
+		AudioManager.play_sfx("levelup", -6.0, 1.25)
+	elif pickup_type == PickupType.BOMB:
+		if player.has_method("trigger_bomb_blast"):
+			player.trigger_bomb_blast(float(value))
+		AudioManager.play_sfx("boss_warn", -5.0, 1.4)
 	else:
 		if player.has_method("add_exp"):
 			player.add_exp(value)

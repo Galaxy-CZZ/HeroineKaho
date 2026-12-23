@@ -124,6 +124,10 @@ func _physics_process(delta: float) -> void:
 	velocity = move_vel + sep + _knockback_vel
 	move_and_slide()
 
+	var limit: Vector2 = GameData.ARENA_HALF_SIZE - Vector2(24.0, 24.0)
+	global_position.x = clampf(global_position.x, -limit.x, limit.x)
+	global_position.y = clampf(global_position.y, -limit.y, limit.y)
+
 	# Q版弹跳与朝向（原图小怪朝左，向右走时 flip_h = true）
 	if absf(dir.x) > 0.05:
 		sprite.flip_h = dir.x > 0.0

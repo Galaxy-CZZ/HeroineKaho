@@ -2,6 +2,8 @@ extends Node
 
 ## 静态配置表：Justice V 武器、被动道具、敌人与波次数据
 
+const ARENA_HALF_SIZE: Vector2 = Vector2(1200.0, 900.0)
+
 const WEAPONS: Dictionary = {
 	"sword": {
 		"id": "sword",
@@ -89,6 +91,7 @@ const PASSIVES: Dictionary = {
 	"belt": {
 		"id": "belt",
 		"name": "HCG 英雄腰带",
+		"icon": "res://assets/sprites/passive_belt.png",
 		"desc": "全体武器伤害 +15%（可进化正义之剑）",
 		"max_level": 5,
 		"stat": "damage_mult",
@@ -97,6 +100,7 @@ const PASSIVES: Dictionary = {
 	"drink": {
 		"id": "drink",
 		"name": "放クラ能量饮料",
+		"icon": "res://assets/sprites/passive_drink.png",
 		"desc": "武器冷却缩减 -10%（可进化正义射线枪）",
 		"max_level": 5,
 		"stat": "cooldown_mult",
@@ -105,6 +109,7 @@ const PASSIVES: Dictionary = {
 	"shoes": {
 		"id": "shoes",
 		"name": "英雄疾风靴",
+		"icon": "res://assets/sprites/passive_shoes.png",
 		"desc": "果穗移动速度 +12%（可进化正义双匕首）",
 		"max_level": 5,
 		"stat": "move_speed_mult",
@@ -113,6 +118,7 @@ const PASSIVES: Dictionary = {
 	"cape": {
 		"id": "cape",
 		"name": "正义红白披风",
+		"icon": "res://assets/sprites/passive_cape.png",
 		"desc": "最大生命值 +25 并回复生命（可进化正义长镰）",
 		"max_level": 5,
 		"stat": "max_hp",
@@ -121,6 +127,7 @@ const PASSIVES: Dictionary = {
 	"magnet": {
 		"id": "magnet",
 		"name": "283 制作人名片夹",
+		"icon": "res://assets/sprites/passive_magnet.png",
 		"desc": "经验吸取范围 +35%（可进化正义星杖）",
 		"max_level": 5,
 		"stat": "pickup_radius_mult",
