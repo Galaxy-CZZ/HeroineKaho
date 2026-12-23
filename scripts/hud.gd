@@ -39,6 +39,9 @@ var _pause_overlay: ColorRect
 var _end_overlay: ColorRect
 var _end_title: Label
 var _end_stats: Label
+var _crt_overlay: ColorRect
+var _crt_hint: Label
+var _crt_enabled: bool = true
 
 
 func _ready() -> void:
@@ -61,12 +64,15 @@ func _process(delta: float) -> void:
 			_ult_banner.visible = false
 
 
-func _make_panel_style(bg: Color, border: Color, radius: int = 12, border_w: int = 3) -> StyleBoxFlat:
+func _make_panel_style(bg: Color, border: Color, radius: int = 4, border_w: int = 3) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
 	sb.set_border_width_all(border_w)
-	sb.set_corner_radius_all(radius)
+	sb.set_corner_radius_all(mini(radius, 5))
+	sb.shadow_color = Color(0.03, 0.02, 0.06, 0.85)
+	sb.shadow_size = 0
+	sb.shadow_offset = Vector2(3, 3)
 	sb.content_margin_left = 12
 	sb.content_margin_right = 12
 	sb.content_margin_top = 8
@@ -74,10 +80,10 @@ func _make_panel_style(bg: Color, border: Color, radius: int = 12, border_w: int
 	return sb
 
 
-func _make_bar_style(col: Color, radius: int = 6) -> StyleBoxFlat:
+func _make_bar_style(col: Color, radius: int = 2) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = col
-	sb.set_corner_radius_all(radius)
+	sb.set_corner_radius_all(mini(radius, 3))
 	return sb
 
 
@@ -278,6 +284,38 @@ func _build_ui() -> void:
 	_build_levelup_overlay()
 	_build_pause_overlay()
 	_build_end_overlay()
+	_build_crt_overlay()
+
+
+func _build_crt_overlay() -> void:
+	_crt_overlay = ColorRect.new()
+	_crt_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_crt_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if ResourceLoader.exists("res://assets/shaders/retro_crt.gdshader"):
+		var mat := ShaderMaterial.new()
+		mat.shader = load("res://assets/shaders/retro_crt.gdshader")
+		_crt_overlay.material = mat
+	_root.add_child(_crt_overlay)
+
+	_crt_hint = Label.new()
+	_crt_hint.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_crt_hint.offset_left = -220
+	_crt_hint.offset_right = -14
+	_crt_hint.offset_top = -32
+	_crt_hint.offset_bottom = -8
+	_crt_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_crt_hint.add_theme_font_size_override("font_size", 13)
+	_crt_hint.add_theme_color_override("font_color", Color(0.92, 0.90, 0.78, 0.85))
+	_crt_hint.add_theme_color_override("font_outline_color", Color.BLACK)
+	_crt_hint.add_theme_constant_override("outline_size", 3)
+	_crt_hint.text = "[F2] 复古扫描线: 开"
+	_root.add_child(_crt_hint)
+
+
+func toggle_crt() -> void:
+	_crt_enabled = not _crt_enabled
+	_crt_overlay.visible = _crt_enabled
+	_crt_hint.text = "[F2] 复古扫描线: %s" % ("开" if _crt_enabled else "关")
 
 
 func _build_title_overlay() -> void:
@@ -314,7 +352,7 @@ func _build_title_overlay() -> void:
 	vbox.add_child(sub)
 
 	var tips := Label.new()
-	tips.text = "操作说明：\nWASD / 方向键：移动果穗（武器自动释放）\nShift / 右键：无敌闪避冲刺    Space / E：满能量释放「絶対正義」必杀技！\n打碎场地上的 283 应援箱可获得全图吸铁石 / 回血饭团 / 清屏炸弹！\nESC：暂停    M：静音    B：直接召唤制作人 Boss 试玩"
+	tips.text = "操作说明：\nWASD / 方向键：移动果穗（武器自动释放，双匕首朝鼠标方向投掷）\nShift / 右键：无敌闪避冲刺    Space / E：满能量释放「絶対正義」必杀技！\n打碎场地上的 283 应援箱可获得全图吸铁石 / 回血饭团 / 清屏炸弹！\nESC：暂停    M：静音    F2：开关复古滤镜    B：直接召唤制作人 Boss"
 	tips.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tips.add_theme_font_size_override("font_size", 15)
 	tips.add_theme_color_override("font_color", Color(0.84, 0.88, 0.95))

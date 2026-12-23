@@ -1,6 +1,6 @@
 extends Node
 
-## 全局音频管理：SFX 播放器池 + 连续拾取音高递增 + BGM 循环
+## 全局音频管理：SFX 播放器池 + 音高递增 + 前奏/正文零间隙无缝循环 BGM
 
 const SFX_PATHS: Dictionary = {
 	"sword": "res://assets/audio/sfx_sword.wav",
@@ -17,13 +17,17 @@ const SFX_PATHS: Dictionary = {
 	"victory": "res://assets/audio/sfx_victory.wav",
 }
 
-const BGM_PATH: String = "res://assets/audio/bgm_hero_kaho.wav"
+const BGM_INTRO_PATH: String = "res://assets/audio/bgm_intro.wav"
+const BGM_LOOP_PATH: String = "res://assets/audio/bgm_loop.wav"
 const POOL_SIZE: int = 16
 
 var _sfx_streams: Dictionary = {}
 var _pool: Array[AudioStreamPlayer] = []
 var _pool_idx: int = 0
 var _bgm_player: AudioStreamPlayer
+var _bgm_intro_stream: AudioStream = null
+var _bgm_loop_stream: AudioStream = null
+var _playing_loop: bool = false
 var _exp_combo: int = 0
 var _exp_combo_timer: float = 0.0
 var _muted: bool = false
@@ -44,12 +48,39 @@ func _ready() -> void:
 
 	_bgm_player = AudioStreamPlayer.new()
 	_bgm_player.bus = "Master"
-	_bgm_player.volume_db = -10.0
+	_bgm_player.volume_db = -9.0
 	_bgm_player.finished.connect(_on_bgm_finished)
 	add_child(_bgm_player)
 
-	if ResourceLoader.exists(BGM_PATH):
-		_bgm_player.stream = load(BGM_PATH)
+	if ResourceLoader.exists(BGM_INTRO_PATH):
+		_bgm_intro_stream = load(BGM_INTRO_PATH)
+	if ResourceLoader.exists(BGM_LOOP_PATH):
+		var raw_loop: AudioStream = load(BGM_LOOP_PATH)
+		if raw_loop is AudioStreamWAV:
+			var wav: AudioStreamWAV = raw_loop.duplicate() as AudioStreamWAV
+			var bytes_per_sample: int = 2 if wav.format == AudioStreamWAV.FORMAT_16_BITS else 1
+			var channels: int = 2 if wav.stereo else 1
+			var total_frames: int = int(wav.data.size() / (bytes_per_sample * channels))
+			wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			wav.loop_begin = 0
+			wav.loop_end = total_frames
+			_bgm_loop_stream = wav
+		else:
+			_bgm_loop_stream = raw_loop
+
+	_start_bgm()
+
+
+func _start_bgm() -> void:
+	if _muted:
+		return
+	if _bgm_intro_stream != null:
+		_playing_loop = false
+		_bgm_player.stream = _bgm_intro_stream
+		_bgm_player.play()
+	elif _bgm_loop_stream != null:
+		_playing_loop = true
+		_bgm_player.stream = _bgm_loop_stream
 		_bgm_player.play()
 
 
@@ -61,7 +92,13 @@ func _process(delta: float) -> void:
 
 
 func _on_bgm_finished() -> void:
-	if not _muted and _bgm_player.stream != null:
+	if _muted:
+		return
+	if not _playing_loop and _bgm_loop_stream != null:
+		_playing_loop = true
+		_bgm_player.stream = _bgm_loop_stream
+		_bgm_player.play()
+	elif _bgm_loop_stream != null:
 		_bgm_player.play()
 
 
@@ -71,8 +108,12 @@ func set_muted(muted: bool) -> void:
 		_bgm_player.stop()
 		for p in _pool:
 			p.stop()
-	elif _bgm_player.stream != null and not _bgm_player.playing:
-		_bgm_player.play()
+	elif not _bgm_player.playing:
+		if _playing_loop and _bgm_loop_stream != null:
+			_bgm_player.stream = _bgm_loop_stream
+			_bgm_player.play()
+		else:
+			_start_bgm()
 
 
 func toggle_muted() -> bool:
