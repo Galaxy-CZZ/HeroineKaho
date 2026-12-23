@@ -143,7 +143,7 @@ const ENEMIES: Dictionary = {
 	},
 	"minion": {
 		"id": "minion",
-		"name": "特摄杂兵",
+		"name": "狂热粉丝",
 		"sprite": "res://assets/sprites/minion.png",
 		"max_hp": 52.0,
 		"speed": 112.0,
