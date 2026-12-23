@@ -1,0 +1,53 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://scripts/enemy.gd" id="1"]
+[ext_resource type="Texture2D" path="res://assets/sprites/shadow.png" id="2"]
+[ext_resource type="Texture2D" path="res://assets/sprites/debitaro.png" id="3"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_body"]
+radius = 22.0
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_hit"]
+radius = 22.0
+
+[node name="Enemy" type="CharacterBody2D"]
+z_index = 3
+collision_layer = 2
+collision_mask = 0
+script = ExtResource("1")
+
+[node name="Shadow" type="Sprite2D" parent="."]
+position = Vector2(0, 24)
+scale = Vector2(0.75, 0.75)
+texture = ExtResource("2")
+
+[node name="Visual" type="Node2D" parent="."]
+
+[node name="Sprite2D" type="Sprite2D" parent="Visual"]
+position = Vector2(0, -10)
+scale = Vector2(0.55, 0.55)
+texture = ExtResource("3")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D_body")
+
+[node name="Hitbox" type="Area2D" parent="."]
+collision_layer = 0
+collision_mask = 1
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Hitbox"]
+shape = SubResource("CircleShape2D_hit")
+
+[node name="HpBarBg" type="ColorRect" parent="."]
+visible = false
+offset_left = -28.0
+offset_top = -56.0
+offset_right = 28.0
+offset_bottom = -50.0
+color = Color(0.12, 0.1, 0.16, 0.85)
+
+[node name="HpBarFill" type="ColorRect" parent="HpBarBg"]
+layout_mode = 0
+offset_right = 56.0
+offset_bottom = 6.0
+color = Color(0.95, 0.25, 0.35, 1)
