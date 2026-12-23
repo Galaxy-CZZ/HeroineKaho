@@ -77,6 +77,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_on_resume()
 		elif event.keycode == KEY_M:
 			AudioManager.toggle_muted()
+		elif event.keycode == KEY_F2:
+			hud.toggle_crt()
 		elif event.keycode == KEY_B and state == GameState.PLAYING and not _boss_spawned:
 			_spawn_boss()
 		elif event.keycode == KEY_R and state == GameState.ENDED:
