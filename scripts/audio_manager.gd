@@ -69,8 +69,19 @@ func set_muted(muted: bool) -> void:
 	_muted = muted
 	if _muted:
 		_bgm_player.stop()
+		for p in _pool:
+			p.stop()
 	elif _bgm_player.stream != null and not _bgm_player.playing:
 		_bgm_player.play()
+
+
+func toggle_muted() -> bool:
+	set_muted(not _muted)
+	return _muted
+
+
+func is_muted() -> bool:
+	return _muted
 
 
 func play_sfx(key: String, volume_db: float = -6.0, pitch_scale: float = 1.0) -> void:
