@@ -42,7 +42,7 @@ const WEAPONS: Dictionary = {
 		"name": "正义双匕首",
 		"hero_color": Color(0.18, 0.85, 0.42),
 		"icon": "res://assets/sprites/weapon_dagger.png",
-		"desc": "朝移动方向投掷高速翡翠双匕首",
+		"desc": "朝鼠标方向投掷高速翡翠双匕首",
 		"max_level": 5,
 		"evolve_passive": "shoes",
 		"evolved_name": "绝对正义·疾风千刃",

@@ -124,7 +124,8 @@ func _fire_blaster(lvl: int, is_evolved: bool, dmg: float, col: Color) -> void:
 
 func _fire_dagger(lvl: int, is_evolved: bool, dmg: float, col: Color) -> void:
 	var count: int = 1 + lvl + (3 if is_evolved else 0)
-	var base_dir: Vector2 = _player.facing_dir
+	var to_mouse: Vector2 = _player.get_global_mouse_position() - _player.global_position
+	var base_dir: Vector2 = to_mouse.normalized() if to_mouse.length_squared() > 4.0 else _player.facing_dir
 	var spread: float = 0.16
 	for i in range(count):
 		var offset: float = (i - (count - 1) * 0.5) * spread
