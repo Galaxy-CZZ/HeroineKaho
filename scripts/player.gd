@@ -1,12 +1,22 @@
 extends CharacterBody2D
 
-## 小宫果穗主角控制器：移动、Q版弹跳动画、血量、经验吸附与被动属性
+## 小宫果穗主角控制器：移动、边界限制、Q版弹跳、闪避冲刺、絶対正義大招、被动属性
 
 signal hp_changed(current_hp: float, max_hp: float)
 signal exp_changed(current_exp: int, exp_to_next: int, level: int)
 signal leveled_up(new_level: int)
 signal hurt_triggered()
 signal died()
+signal dash_state_changed(cooldown_left: float, max_cooldown: float)
+signal ult_state_changed(charge: float, max_charge: float, awakening_left: float)
+signal ultimate_triggered(pos: Vector2, damage: float)
+signal bomb_triggered(pos: Vector2, damage: float)
+
+const DASH_DURATION: float = 0.20
+const DASH_COOLDOWN: float = 2.6
+const DASH_SPEED_MULT: float = 3.1
+const ULT_MAX_CHARGE: float = 100.0
+const ULT_AWAKEN_DURATION: float = 5.0
 
 var max_hp: float = 100.0
 var hp: float = 100.0
@@ -30,6 +40,16 @@ var _flash_timer: float = 0.0
 var _walk_time: float = 0.0
 var _pickup_shape: CircleShape2D
 
+# 主动技能 1：英雄闪避冲刺 (Shift / 右键)
+var _dash_timer: float = 0.0
+var _dash_cd: float = 0.0
+var _dash_dir: Vector2 = Vector2.RIGHT
+var _ghost_timer: float = 0.0
+
+# 主动技能 2：果穗大招「絶対正義 EVERY DAY!!」 (Space / E)
+var _ult_charge: float = 35.0 # 开局预充 35% 方便玩家更快体验
+var _awaken_timer: float = 0.0
+
 @onready var visual: Node2D = $Visual
 @onready var sprite: Sprite2D = $Visual/Sprite2D
 @onready var pickup_area: Area2D = $PickupArea
@@ -45,8 +65,30 @@ func _ready() -> void:
 		pickup_col.shape = _pickup_shape
 		_pickup_shape.radius = base_pickup_radius
 	pickup_area.area_entered.connect(_on_pickup_area_entered)
+
+	# 镜头限制在地图围栏附近，不露出边界外空白
+	var half: Vector2 = GameData.ARENA_HALF_SIZE + Vector2(140.0, 140.0)
+	camera.limit_left = int(-half.x)
+	camera.limit_right = int(half.x)
+	camera.limit_top = int(-half.y)
+	camera.limit_bottom = int(half.y)
+
 	hp_changed.emit(hp, max_hp)
 	exp_changed.emit(current_exp, exp_to_next, level)
+	dash_state_changed.emit(0.0, DASH_COOLDOWN)
+	ult_state_changed.emit(_ult_charge, ULT_MAX_CHARGE, 0.0)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if is_dead or get_tree().paused:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_SHIFT:
+			_try_dash()
+		elif event.keycode == KEY_SPACE or event.keycode == KEY_E:
+			_try_ultimate()
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		_try_dash()
 
 
 func _physics_process(delta: float) -> void:
@@ -55,22 +97,62 @@ func _physics_process(delta: float) -> void:
 
 	if _invuln_timer > 0.0:
 		_invuln_timer -= delta
+
+	# 冲刺冷却更新
+	if _dash_cd > 0.0:
+		_dash_cd = maxf(0.0, _dash_cd - delta)
+		dash_state_changed.emit(_dash_cd, DASH_COOLDOWN)
+
+	# 大招充能与觉醒状态更新
+	if _awaken_timer > 0.0:
+		_awaken_timer = maxf(0.0, _awaken_timer - delta)
+		ult_state_changed.emit(_ult_charge, ULT_MAX_CHARGE, _awaken_timer)
+	elif _ult_charge < ULT_MAX_CHARGE:
+		_ult_charge = minf(ULT_MAX_CHARGE, _ult_charge + 2.5 * delta)
+		ult_state_changed.emit(_ult_charge, ULT_MAX_CHARGE, 0.0)
+
+	# 受击闪烁 / 觉醒金色光环
 	if _flash_timer > 0.0:
 		_flash_timer -= delta
 		sprite.modulate = Color(1.0, 0.38, 0.38) if int(_flash_timer * 24.0) % 2 == 0 else Color(1.6, 1.6, 1.6)
 		if _flash_timer <= 0.0:
 			sprite.modulate = Color.WHITE
+	elif _awaken_timer > 0.0:
+		var pulse: float = 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.018)
+		sprite.modulate = Color(1.0 + 0.25 * pulse, 0.95 + 0.15 * pulse, 0.72 + 0.2 * pulse)
+	else:
+		sprite.modulate = Color.WHITE
 
 	var input_vec: Vector2 = Input.get_vector("move_left", "move_right", "move_up", "move_down")
-	var move_speed: float = base_speed * move_speed_mult
-	velocity = input_vec * move_speed
-	move_and_slide()
-
 	if input_vec.length_squared() > 0.01:
 		facing_dir = input_vec.normalized()
 		if absf(input_vec.x) > 0.05:
 			sprite.flip_h = input_vec.x < 0.0
-		_walk_time += delta * 13.5
+
+	var awaken_speed_bonus: float = 1.35 if _awaken_timer > 0.0 else 1.0
+	if _dash_timer > 0.0:
+		_dash_timer -= delta
+		velocity = _dash_dir * (base_speed * move_speed_mult * DASH_SPEED_MULT)
+		_ghost_timer -= delta
+		if _ghost_timer <= 0.0:
+			_ghost_timer = 0.055
+			_spawn_dash_ghost()
+	else:
+		velocity = input_vec * (base_speed * move_speed_mult * awaken_speed_bonus)
+
+	move_and_slide()
+
+	# 强制限制果穗在地图围栏边界内
+	var limit: Vector2 = GameData.ARENA_HALF_SIZE - Vector2(30.0, 30.0)
+	global_position.x = clampf(global_position.x, -limit.x, limit.x)
+	global_position.y = clampf(global_position.y, -limit.y, limit.y)
+
+	# Q版二头身弹跳程序动画
+	if _dash_timer > 0.0:
+		visual.rotation = 0.22 if not sprite.flip_h else -0.22
+		visual.scale = Vector2(1.16, 0.88)
+	elif input_vec.length_squared() > 0.01:
+		_walk_time += delta * (16.5 if _awaken_timer > 0.0 else 13.5)
 		var bounce: float = absf(sin(_walk_time))
 		visual.position.y = -bounce * 9.0
 		visual.rotation = sin(_walk_time) * 0.09
@@ -80,6 +162,59 @@ func _physics_process(delta: float) -> void:
 		visual.position.y = lerpf(visual.position.y, sin(_walk_time) * 1.8, 12.0 * delta)
 		visual.rotation = lerpf(visual.rotation, 0.0, 14.0 * delta)
 		visual.scale = visual.scale.lerp(Vector2.ONE, 12.0 * delta)
+
+
+func _try_dash() -> void:
+	if _dash_cd > 0.0 or _dash_timer > 0.0:
+		return
+	var input_vec: Vector2 = Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	_dash_dir = input_vec.normalized() if input_vec.length_squared() > 0.01 else facing_dir
+	_dash_timer = DASH_DURATION
+	_dash_cd = DASH_COOLDOWN
+	_invuln_timer = maxf(_invuln_timer, DASH_DURATION + 0.08)
+	_ghost_timer = 0.0
+	AudioManager.play_sfx("dagger", -6.0, 1.35)
+	dash_state_changed.emit(_dash_cd, DASH_COOLDOWN)
+
+
+func _spawn_dash_ghost() -> void:
+	var parent_node: Node = get_parent()
+	if parent_node == null:
+		return
+	var ghost := Sprite2D.new()
+	ghost.texture = sprite.texture
+	ghost.flip_h = sprite.flip_h
+	ghost.scale = sprite.scale
+	ghost.global_position = sprite.global_position
+	ghost.modulate = Color(1.0, 0.85, 0.45, 0.55) if _awaken_timer > 0.0 else Color(1.0, 0.55, 0.60, 0.50)
+	ghost.z_index = 4
+	parent_node.add_child(ghost)
+	var tw := ghost.create_tween()
+	tw.tween_property(ghost, "modulate:a", 0.0, 0.22)
+	tw.tween_callback(ghost.queue_free)
+
+
+func _try_ultimate() -> void:
+	if _ult_charge < ULT_MAX_CHARGE or _awaken_timer > 0.0:
+		return
+	_ult_charge = 0.0
+	_awaken_timer = ULT_AWAKEN_DURATION
+	_invuln_timer = maxf(_invuln_timer, 1.0)
+	AudioManager.play_sfx("levelup", -2.0, 1.15)
+	AudioManager.play_sfx("rod", -3.0, 0.85)
+	ult_state_changed.emit(_ult_charge, ULT_MAX_CHARGE, _awaken_timer)
+	ultimate_triggered.emit(global_position, 125.0 * damage_mult)
+
+
+func add_ult_charge(amount: float) -> void:
+	if is_dead or _awaken_timer > 0.0:
+		return
+	_ult_charge = minf(ULT_MAX_CHARGE, _ult_charge + amount)
+	ult_state_changed.emit(_ult_charge, ULT_MAX_CHARGE, 0.0)
+
+
+func trigger_bomb_blast(damage: float) -> void:
+	bomb_triggered.emit(global_position, damage * damage_mult)
 
 
 func _on_pickup_area_entered(area: Area2D) -> void:
@@ -152,8 +287,8 @@ func apply_passive(passive_id: String) -> void:
 
 
 func get_damage_mult() -> float:
-	return damage_mult
+	return damage_mult * (1.25 if _awaken_timer > 0.0 else 1.0)
 
 
 func get_cooldown_mult() -> float:
-	return cooldown_mult
+	return cooldown_mult * (0.60 if _awaken_timer > 0.0 else 1.0)

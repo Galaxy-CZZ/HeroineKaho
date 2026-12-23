@@ -1,6 +1,6 @@
 extends CanvasLayer
 
-## 日系特摄英雄风 HUD：标题页、血条/经验条、Boss 血条、升级三选一、暂停与结算
+## 日系特摄英雄风 HUD：标题页、血条/经验条、武器+被动栏、底部主动技能栏、Boss 血条、升级三选一
 
 signal start_game_requested()
 signal upgrade_selected(choice: Dictionary)
@@ -15,6 +15,16 @@ var _kill_label: Label
 var _hp_bar: ProgressBar
 var _hp_label: Label
 var _weapon_bar: HBoxContainer
+var _passive_bar: HBoxContainer
+
+# 底部主动技能栏
+var _dash_bar: ProgressBar
+var _dash_label: Label
+var _ult_bar: ProgressBar
+var _ult_label: Label
+var _ult_panel: PanelContainer
+var _ult_banner: Label
+var _ult_banner_timer: float = 0.0
 
 var _boss_box: VBoxContainer
 var _boss_name_label: Label
@@ -43,6 +53,12 @@ func _process(delta: float) -> void:
 		_warning_label.modulate.a = 0.55 + 0.45 * absf(sin(_warning_timer * 10.0))
 		if _warning_timer <= 0.0:
 			_warning_label.visible = false
+	if _ult_banner_timer > 0.0:
+		_ult_banner_timer -= delta
+		_ult_banner.visible = true
+		_ult_banner.modulate.a = clampf(_ult_banner_timer * 1.4, 0.0, 1.0)
+		if _ult_banner_timer <= 0.0:
+			_ult_banner.visible = false
 
 
 func _make_panel_style(bg: Color, border: Color, radius: int = 12, border_w: int = 3) -> StyleBoxFlat:
@@ -51,10 +67,10 @@ func _make_panel_style(bg: Color, border: Color, radius: int = 12, border_w: int
 	sb.border_color = border
 	sb.set_border_width_all(border_w)
 	sb.set_corner_radius_all(radius)
-	sb.content_margin_left = 14
-	sb.content_margin_right = 14
-	sb.content_margin_top = 10
-	sb.content_margin_bottom = 10
+	sb.content_margin_left = 12
+	sb.content_margin_right = 12
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
 	return sb
 
 
@@ -93,10 +109,10 @@ func _build_ui() -> void:
 	_lvl_label.text = "LV. 1"
 	_root.add_child(_lvl_label)
 
-	# 左上角状态盒（果穗血条 + 武器栏）
+	# 左上角状态盒（果穗血条 + 武器栏 + 被动栏）
 	var top_left := VBoxContainer.new()
 	top_left.position = Vector2(18, 34)
-	top_left.add_theme_constant_override("separation", 8)
+	top_left.add_theme_constant_override("separation", 6)
 	_root.add_child(top_left)
 
 	var hp_panel := PanelContainer.new()
@@ -124,6 +140,10 @@ func _build_ui() -> void:
 	_weapon_bar.add_theme_constant_override("separation", 6)
 	top_left.add_child(_weapon_bar)
 
+	_passive_bar = HBoxContainer.new()
+	_passive_bar.add_theme_constant_override("separation", 6)
+	top_left.add_child(_passive_bar)
+
 	# 顶部中央计时器 & 击杀数
 	var top_center := VBoxContainer.new()
 	top_center.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -148,6 +168,70 @@ func _build_ui() -> void:
 	_kill_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	_kill_label.add_theme_constant_override("outline_size", 4)
 	top_center.add_child(_kill_label)
+
+	# 底部中央主动技能栏（冲刺 + 絶対正義大招）
+	var skill_row := HBoxContainer.new()
+	skill_row.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	skill_row.offset_left = -250
+	skill_row.offset_right = 250
+	skill_row.offset_top = -78
+	skill_row.offset_bottom = -16
+	skill_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	skill_row.add_theme_constant_override("separation", 14)
+	_root.add_child(skill_row)
+
+	var dash_panel := PanelContainer.new()
+	dash_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.12, 0.12, 0.20, 0.86), Color(0.35, 0.78, 1.0), 10, 2))
+	skill_row.add_child(dash_panel)
+	var dash_vb := VBoxContainer.new()
+	dash_vb.custom_minimum_size = Vector2(180, 0)
+	dash_panel.add_child(dash_vb)
+	_dash_label = Label.new()
+	_dash_label.text = "[Shift/右键] 闪避冲刺 · 就绪"
+	_dash_label.add_theme_font_size_override("font_size", 13)
+	dash_vb.add_child(_dash_label)
+	_dash_bar = ProgressBar.new()
+	_dash_bar.custom_minimum_size = Vector2(180, 12)
+	_dash_bar.show_percentage = false
+	_dash_bar.max_value = 100.0
+	_dash_bar.value = 100.0
+	_dash_bar.add_theme_stylebox_override("background", _make_bar_style(Color(0.15, 0.18, 0.26), 4))
+	_dash_bar.add_theme_stylebox_override("fill", _make_bar_style(Color(0.32, 0.80, 1.0), 4))
+	dash_vb.add_child(_dash_bar)
+
+	_ult_panel = PanelContainer.new()
+	_ult_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.14, 0.11, 0.20, 0.88), Color(1.0, 0.72, 0.22), 10, 2))
+	skill_row.add_child(_ult_panel)
+	var ult_vb := VBoxContainer.new()
+	ult_vb.custom_minimum_size = Vector2(240, 0)
+	_ult_panel.add_child(ult_vb)
+	_ult_label = Label.new()
+	_ult_label.text = "[Space/E] 絶対正義大招 35%"
+	_ult_label.add_theme_font_size_override("font_size", 13)
+	ult_vb.add_child(_ult_label)
+	_ult_bar = ProgressBar.new()
+	_ult_bar.custom_minimum_size = Vector2(240, 12)
+	_ult_bar.show_percentage = false
+	_ult_bar.max_value = 100.0
+	_ult_bar.value = 35.0
+	_ult_bar.add_theme_stylebox_override("background", _make_bar_style(Color(0.22, 0.16, 0.12), 4))
+	_ult_bar.add_theme_stylebox_override("fill", _make_bar_style(Color(1.0, 0.78, 0.18), 4))
+	ult_vb.add_child(_ult_bar)
+
+	# 大招台词横幅
+	_ult_banner = Label.new()
+	_ult_banner.set_anchors_preset(Control.PRESET_CENTER)
+	_ult_banner.offset_left = -380
+	_ult_banner.offset_right = 380
+	_ult_banner.offset_top = -170
+	_ult_banner.offset_bottom = -110
+	_ult_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ult_banner.add_theme_font_size_override("font_size", 36)
+	_ult_banner.add_theme_color_override("font_color", Color(1.0, 0.92, 0.28))
+	_ult_banner.add_theme_color_override("font_outline_color", Color(0.85, 0.15, 0.20))
+	_ult_banner.add_theme_constant_override("outline_size", 8)
+	_ult_banner.visible = false
+	_root.add_child(_ult_banner)
 
 	# Boss 专属血条
 	_boss_box = VBoxContainer.new()
@@ -211,7 +295,7 @@ func _build_title_overlay() -> void:
 	center.add_child(panel)
 
 	var vbox := VBoxContainer.new()
-	vbox.custom_minimum_size = Vector2(520, 0)
+	vbox.custom_minimum_size = Vector2(540, 0)
 	vbox.add_theme_constant_override("separation", 14)
 	panel.add_child(vbox)
 
@@ -230,7 +314,7 @@ func _build_title_overlay() -> void:
 	vbox.add_child(sub)
 
 	var tips := Label.new()
-	tips.text = "操作说明：\nWASD / 方向键：移动果穗（武器自动释放）\n收集经验宝石升级 Justice V 武器，满级+对应被动可触发★超武进化★！\nESC：暂停    M：静音    B：直接召唤制作人 Boss 试玩"
+	tips.text = "操作说明：\nWASD / 方向键：移动果穗（武器自动释放）\nShift / 右键：无敌闪避冲刺    Space / E：满能量释放「絶対正義」必杀技！\n打碎场地上的 283 应援箱可获得全图吸铁石 / 回血饭团 / 清屏炸弹！\nESC：暂停    M：静音    B：直接召唤制作人 Boss 试玩"
 	tips.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tips.add_theme_font_size_override("font_size", 15)
 	tips.add_theme_color_override("font_color", Color(0.84, 0.88, 0.95))
@@ -388,40 +472,78 @@ func update_kills(kills: int) -> void:
 	_kill_label.text = "击倒: %d" % kills
 
 
-func update_weapons(weapons: Dictionary, evolved: Dictionary) -> void:
+func update_dash(cd_left: float, max_cd: float) -> void:
+	if cd_left <= 0.01:
+		_dash_bar.value = 100.0
+		_dash_label.text = "[Shift/右键] 闪避冲刺 · 就绪"
+	else:
+		_dash_bar.value = (1.0 - cd_left / maxf(max_cd, 0.01)) * 100.0
+		_dash_label.text = "[Shift/右键] 冲刺冷却 %.1fs" % cd_left
+
+
+func update_ult(charge: float, max_charge: float, awaken_left: float) -> void:
+	if awaken_left > 0.0:
+		_ult_bar.value = (awaken_left / 5.0) * 100.0
+		_ult_label.text = "★ 英雄觉醒中！%.1fs ★" % awaken_left
+		_ult_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.28, 0.14, 0.10, 0.92), Color(1.0, 0.45, 0.22), 10, 3))
+	elif charge >= max_charge:
+		_ult_bar.value = 100.0
+		_ult_label.text = "[Space/E] ★ 絶対正義大招 就绪！ ★"
+		_ult_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.24, 0.18, 0.08, 0.92), Color(1.0, 0.90, 0.25), 10, 3))
+	else:
+		_ult_bar.value = (charge / maxf(max_charge, 1.0)) * 100.0
+		_ult_label.text = "[Space/E] 絶対正義大招 %d%%" % int(charge)
+		_ult_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.14, 0.11, 0.20, 0.88), Color(0.85, 0.62, 0.22), 10, 2))
+
+
+func show_ult_banner(text: String) -> void:
+	_ult_banner.text = text
+	_ult_banner_timer = 1.45
+
+
+func update_loadout(weapons: Dictionary, evolved: Dictionary, passives: Dictionary) -> void:
 	for child in _weapon_bar.get_children():
 		child.queue_free()
 	for wid in weapons.keys():
 		var data: Dictionary = GameData.WEAPONS[wid]
 		var is_evo: bool = bool(evolved.get(wid, false))
-		var slot := PanelContainer.new()
-		slot.add_theme_stylebox_override(
-			"panel",
-			_make_panel_style(
-				Color(0.16, 0.14, 0.24, 0.88),
-				Color(1.0, 0.85, 0.22) if is_evo else data["hero_color"],
-				8,
-				2
-			)
-		)
-		var hb := HBoxContainer.new()
-		hb.add_theme_constant_override("separation", 4)
-		slot.add_child(hb)
+		_weapon_bar.add_child(_make_icon_badge(
+			data["icon"],
+			"★" if is_evo else ("Lv%d" % int(weapons[wid])),
+			Color(1.0, 0.85, 0.22) if is_evo else data["hero_color"]
+		))
 
-		var icon := TextureRect.new()
-		icon.custom_minimum_size = Vector2(28, 28)
-		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		if ResourceLoader.exists(data["icon"]):
-			icon.texture = load(data["icon"])
-		hb.add_child(icon)
+	for child in _passive_bar.get_children():
+		child.queue_free()
+	for pid in passives.keys():
+		var pdata: Dictionary = GameData.PASSIVES[pid]
+		_passive_bar.add_child(_make_icon_badge(
+			pdata["icon"],
+			"Lv%d" % int(passives[pid]),
+			Color(0.95, 0.65, 0.25)
+		))
 
-		var lbl := Label.new()
-		lbl.text = "★" if is_evo else ("Lv%d" % int(weapons[wid]))
-		lbl.add_theme_font_size_override("font_size", 13)
-		hb.add_child(lbl)
 
-		_weapon_bar.add_child(slot)
+func _make_icon_badge(icon_path: String, text_val: String, border_col: Color) -> PanelContainer:
+	var slot := PanelContainer.new()
+	slot.add_theme_stylebox_override("panel", _make_panel_style(Color(0.16, 0.14, 0.24, 0.88), border_col, 8, 2))
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 4)
+	slot.add_child(hb)
+
+	var icon := TextureRect.new()
+	icon.custom_minimum_size = Vector2(26, 26)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	if ResourceLoader.exists(icon_path):
+		icon.texture = load(icon_path)
+	hb.add_child(icon)
+
+	var lbl := Label.new()
+	lbl.text = text_val
+	lbl.add_theme_font_size_override("font_size", 12)
+	hb.add_child(lbl)
+	return slot
 
 
 func show_boss_bar(boss_name: String, max_hp: float) -> void:

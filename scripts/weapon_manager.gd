@@ -275,7 +275,7 @@ func get_upgrade_choices(count: int = 3) -> Array[Dictionary]:
 				"title": data["name"],
 				"subtitle": "新被动" if cur_lvl == 0 else ("Lv.%d → Lv.%d" % [cur_lvl, cur_lvl + 1]),
 				"desc": data["desc"],
-				"icon": "res://assets/sprites/pickup_exp.png",
+				"icon": data.get("icon", "res://assets/sprites/pickup_exp.png"),
 				"color": Color(0.98, 0.62, 0.25),
 				"is_evolve": false,
 			})
