@@ -5,7 +5,10 @@ extends CanvasLayer
 signal start_game_requested()
 signal upgrade_selected(choice: Dictionary)
 signal restart_requested()
+signal return_to_base_requested()
 signal resume_requested()
+signal continue_endless_requested()
+signal difficulty_toggled(is_hard: bool)
 
 var _root: Control
 var _exp_bar: ProgressBar
@@ -16,6 +19,14 @@ var _hp_bar: ProgressBar
 var _hp_label: Label
 var _weapon_bar: HBoxContainer
 var _passive_bar: HBoxContainer
+var _support_bar: HBoxContainer
+var _support_cd_bars: Dictionary = {}
+
+# 甜花关灯聚光灯暗幕
+var _darkness_overlay: ColorRect
+var _darkness_mat: ShaderMaterial = null
+var _darkness_timer: float = 0.0
+var _darkness_alpha: float = 0.0
 
 # 底部主动技能栏
 var _dash_bar: ProgressBar
@@ -33,12 +44,25 @@ var _warning_label: Label
 var _warning_timer: float = 0.0
 
 var _title_overlay: ColorRect
+var _diff_btn: Button
+var _hard_mode: bool = false
 var _levelup_overlay: ColorRect
+var _levelup_header: Label
 var _cards_box: HBoxContainer
 var _pause_overlay: ColorRect
+var _settings_overlay: ColorRect
+var _bgm_slider: HSlider
+var _bgm_val_label: Label
+var _sfx_slider: HSlider
+var _sfx_val_label: Label
+var _mute_check: CheckButton
+var _crt_check: CheckButton
 var _end_overlay: ColorRect
 var _end_title: Label
 var _end_stats: Label
+var _endless_btn: Button
+var _records_overlay: ColorRect
+var _records_list: VBoxContainer
 var _crt_overlay: ColorRect
 var _crt_hint: Label
 var _crt_enabled: bool = true
@@ -62,6 +86,15 @@ func _process(delta: float) -> void:
 		_ult_banner.modulate.a = clampf(_ult_banner_timer * 1.4, 0.0, 1.0)
 		if _ult_banner_timer <= 0.0:
 			_ult_banner.visible = false
+	if _darkness_mat != null:
+		if _darkness_timer > 0.0:
+			if not get_tree().paused:
+				_darkness_timer -= delta
+			_darkness_alpha = lerpf(_darkness_alpha, 0.90, 4.5 * delta)
+		else:
+			_darkness_alpha = lerpf(_darkness_alpha, 0.0, 3.2 * delta)
+		_darkness_overlay.visible = _darkness_alpha > 0.01
+		_darkness_mat.set_shader_parameter("darkness", _darkness_alpha)
 
 
 func _make_panel_style(bg: Color, border: Color, radius: int = 4, border_w: int = 3) -> StyleBoxFlat:
@@ -92,6 +125,17 @@ func _build_ui() -> void:
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
+
+	# 甜花关灯聚光灯暗幕（放在所有 HUD 控件最底层，不遮挡血条与按钮）
+	_darkness_overlay = ColorRect.new()
+	_darkness_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_darkness_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_darkness_overlay.visible = false
+	if ResourceLoader.exists("res://assets/shaders/darkness_spotlight.gdshader"):
+		_darkness_mat = ShaderMaterial.new()
+		_darkness_mat.shader = load("res://assets/shaders/darkness_spotlight.gdshader")
+		_darkness_overlay.material = _darkness_mat
+	_root.add_child(_darkness_overlay)
 
 	# 顶部经验条
 	_exp_bar = ProgressBar.new()
@@ -149,6 +193,10 @@ func _build_ui() -> void:
 	_passive_bar = HBoxContainer.new()
 	_passive_bar.add_theme_constant_override("separation", 6)
 	top_left.add_child(_passive_bar)
+
+	_support_bar = HBoxContainer.new()
+	_support_bar.add_theme_constant_override("separation", 6)
+	top_left.add_child(_support_bar)
 
 	# 顶部中央计时器 & 击杀数
 	var top_center := VBoxContainer.new()
@@ -283,7 +331,9 @@ func _build_ui() -> void:
 	_build_title_overlay()
 	_build_levelup_overlay()
 	_build_pause_overlay()
+	_build_settings_overlay()
 	_build_end_overlay()
+	_build_records_overlay()
 	_build_crt_overlay()
 
 
@@ -338,25 +388,43 @@ func _build_title_overlay() -> void:
 	panel.add_child(vbox)
 
 	var title := Label.new()
-	title.text = "Heroine Kaho · 绝对正义幸存者"
+	title.text = "Heroine Kaho · 绝对正义深红！"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 30)
 	title.add_theme_color_override("font_color", Color(1.0, 0.88, 0.32))
 	vbox.add_child(title)
 
 	var sub := Label.new()
-	sub.text = "デビ太郎 vs ジャスティスV · 小宫果穗特摄英雄大作战"
+	sub.text = "デビ太郎 vs ジャスティスV · 小宫果穗英雄大作战"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_font_size_override("font_size", 16)
 	sub.add_theme_color_override("font_color", Color(0.92, 0.92, 0.98))
 	vbox.add_child(sub)
 
 	var tips := Label.new()
-	tips.text = "操作说明：\nWASD / 方向键：移动果穗（武器自动释放，双匕首朝鼠标方向投掷）\nShift / 右键：无敌闪避冲刺    Space / E：满能量释放「絶対正義」必杀技！\n打碎场地上的 283 应援箱可获得全图吸铁石 / 回血饭团 / 清屏炸弹！\nESC：暂停    M：静音    F2：开关复古滤镜    B：直接召唤制作人 Boss"
+	tips.text = "操作说明：\nWASD / 方向键：移动果穗（匕首朝鼠标方向投掷）\nShift / 右键：无敌闪避冲刺    Space / E：释放「絶対正義」必杀技！\n达到 Lv.5 与击败每位阶段 Boss 后可专属招募放クラ队友！\nESC：暂停    M：静音    F2：复古滤镜    B：直接召唤阶段 Boss（甘奈→甜花→双子→制作人）"
 	tips.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tips.add_theme_font_size_override("font_size", 15)
 	tips.add_theme_color_override("font_color", Color(0.84, 0.88, 0.95))
 	vbox.add_child(tips)
+
+	_diff_btn = Button.new()
+	_diff_btn.text = "当前难度：普通模式（点击切换困难）"
+	_diff_btn.custom_minimum_size = Vector2(300, 38)
+	_diff_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_diff_btn.add_theme_font_size_override("font_size", 15)
+	_diff_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.18, 0.24, 0.34), Color(0.45, 0.82, 1.0), 4, 2))
+	_diff_btn.pressed.connect(func() -> void:
+		_hard_mode = not _hard_mode
+		if _hard_mode:
+			_diff_btn.text = "当前难度：★ 困难特训 ★（怪更强更密）"
+			_diff_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.38, 0.14, 0.18), Color(1.0, 0.42, 0.32), 4, 2))
+		else:
+			_diff_btn.text = "当前难度：普通模式（点击切换困难）"
+			_diff_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.18, 0.24, 0.34), Color(0.45, 0.82, 1.0), 4, 2))
+		difficulty_toggled.emit(_hard_mode)
+	)
+	vbox.add_child(_diff_btn)
 
 	var btn := Button.new()
 	btn.text = "★ 开始出击！ ★"
@@ -370,6 +438,25 @@ func _build_title_overlay() -> void:
 		start_game_requested.emit()
 	)
 	vbox.add_child(btn)
+
+	var menu_row := HBoxContainer.new()
+	menu_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	menu_row.add_theme_constant_override("separation", 12)
+	vbox.add_child(menu_row)
+
+	var records_btn := Button.new()
+	records_btn.text = "★ 英雄战绩榜"
+	records_btn.custom_minimum_size = Vector2(170, 40)
+	records_btn.add_theme_font_size_override("font_size", 16)
+	records_btn.pressed.connect(open_records)
+	menu_row.add_child(records_btn)
+
+	var settings_btn := Button.new()
+	settings_btn.text = "⚙ 音量与画面设置"
+	settings_btn.custom_minimum_size = Vector2(180, 40)
+	settings_btn.add_theme_font_size_override("font_size", 16)
+	settings_btn.pressed.connect(open_settings)
+	menu_row.add_child(settings_btn)
 
 
 func _build_levelup_overlay() -> void:
@@ -387,14 +474,14 @@ func _build_levelup_overlay() -> void:
 	vbox.add_theme_constant_override("separation", 18)
 	center.add_child(vbox)
 
-	var header := Label.new()
-	header.text = "★ 升级！选择一项正义强化 ★"
-	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	header.add_theme_font_size_override("font_size", 28)
-	header.add_theme_color_override("font_color", Color(1.0, 0.90, 0.35))
-	header.add_theme_color_override("font_outline_color", Color.BLACK)
-	header.add_theme_constant_override("outline_size", 6)
-	vbox.add_child(header)
+	_levelup_header = Label.new()
+	_levelup_header.text = "★ 升级！选择一项正义强化 ★"
+	_levelup_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_levelup_header.add_theme_font_size_override("font_size", 28)
+	_levelup_header.add_theme_color_override("font_color", Color(1.0, 0.90, 0.35))
+	_levelup_header.add_theme_color_override("font_outline_color", Color.BLACK)
+	_levelup_header.add_theme_constant_override("outline_size", 6)
+	vbox.add_child(_levelup_header)
 
 	_cards_box = HBoxContainer.new()
 	_cards_box.add_theme_constant_override("separation", 18)
@@ -437,13 +524,143 @@ func _build_pause_overlay() -> void:
 	)
 	vbox.add_child(resume_btn)
 
+	var settings_btn := Button.new()
+	settings_btn.text = "⚙ 音量与画面设置"
+	settings_btn.custom_minimum_size = Vector2(200, 44)
+	settings_btn.pressed.connect(open_settings)
+	vbox.add_child(settings_btn)
+
 	var restart_btn := Button.new()
-	restart_btn.text = "重新开始"
+	restart_btn.text = "重新训练"
 	restart_btn.custom_minimum_size = Vector2(200, 44)
 	restart_btn.pressed.connect(func() -> void:
 		restart_requested.emit()
 	)
 	vbox.add_child(restart_btn)
+
+	var base_btn := Button.new()
+	base_btn.text = "回到正义V基地"
+	base_btn.custom_minimum_size = Vector2(200, 44)
+	base_btn.pressed.connect(func() -> void:
+		return_to_base_requested.emit()
+	)
+	vbox.add_child(base_btn)
+
+
+func _build_settings_overlay() -> void:
+	_settings_overlay = ColorRect.new()
+	_settings_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_settings_overlay.color = Color(0.04, 0.04, 0.10, 0.78)
+	_settings_overlay.visible = false
+	_root.add_child(_settings_overlay)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_settings_overlay.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.14, 0.12, 0.22, 0.98), Color(0.35, 0.78, 1.0), 6, 3))
+	center.add_child(panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.custom_minimum_size = Vector2(380, 0)
+	vbox.add_theme_constant_override("separation", 14)
+	panel.add_child(vbox)
+
+	var header := Label.new()
+	header.text = "⚙ 设置"
+	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	header.add_theme_font_size_override("font_size", 24)
+	header.add_theme_color_override("font_color", Color(1.0, 0.88, 0.35))
+	vbox.add_child(header)
+
+	# 音乐音量
+	var bgm_row := HBoxContainer.new()
+	bgm_row.add_theme_constant_override("separation", 10)
+	vbox.add_child(bgm_row)
+	var bgm_lbl := Label.new()
+	bgm_lbl.text = "背景音乐"
+	bgm_lbl.custom_minimum_size = Vector2(84, 0)
+	bgm_row.add_child(bgm_lbl)
+	_bgm_slider = HSlider.new()
+	_bgm_slider.min_value = 0.0
+	_bgm_slider.max_value = 100.0
+	_bgm_slider.step = 1.0
+	_bgm_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bgm_row.add_child(_bgm_slider)
+	_bgm_val_label = Label.new()
+	_bgm_val_label.custom_minimum_size = Vector2(48, 0)
+	_bgm_val_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	bgm_row.add_child(_bgm_val_label)
+
+	_bgm_slider.value_changed.connect(func(v: float) -> void:
+		_bgm_val_label.text = "%d%%" % int(v)
+		AudioManager.set_bgm_volume(v / 100.0)
+	)
+
+	# 音效音量
+	var sfx_row := HBoxContainer.new()
+	sfx_row.add_theme_constant_override("separation", 10)
+	vbox.add_child(sfx_row)
+	var sfx_lbl := Label.new()
+	sfx_lbl.text = "游戏音效"
+	sfx_lbl.custom_minimum_size = Vector2(84, 0)
+	sfx_row.add_child(sfx_lbl)
+	_sfx_slider = HSlider.new()
+	_sfx_slider.min_value = 0.0
+	_sfx_slider.max_value = 100.0
+	_sfx_slider.step = 1.0
+	_sfx_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sfx_row.add_child(_sfx_slider)
+	_sfx_val_label = Label.new()
+	_sfx_val_label.custom_minimum_size = Vector2(48, 0)
+	_sfx_val_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	sfx_row.add_child(_sfx_val_label)
+
+	_sfx_slider.value_changed.connect(func(v: float) -> void:
+		_sfx_val_label.text = "%d%%" % int(v)
+		AudioManager.set_sfx_volume(v / 100.0)
+	)
+	_sfx_slider.drag_ended.connect(func(_changed: bool) -> void:
+		AudioManager.play_sfx("exp", -6.0, 1.0)
+	)
+
+	# 全局静音 & 复古扫描线开关
+	_mute_check = CheckButton.new()
+	_mute_check.text = "全局静音 (M)"
+	_mute_check.toggled.connect(func(pressed: bool) -> void:
+		if AudioManager.is_muted() != pressed:
+			AudioManager.set_muted(pressed)
+	)
+	vbox.add_child(_mute_check)
+
+	_crt_check = CheckButton.new()
+	_crt_check.text = "复古扫描线滤镜 (F2)"
+	_crt_check.toggled.connect(func(pressed: bool) -> void:
+		if _crt_enabled != pressed:
+			toggle_crt()
+	)
+	vbox.add_child(_crt_check)
+
+	var close_btn := Button.new()
+	close_btn.text = "返回"
+	close_btn.custom_minimum_size = Vector2(180, 42)
+	close_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	close_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.92, 0.24, 0.30), Color(1.0, 0.88, 0.35), 6, 2))
+	close_btn.pressed.connect(func() -> void:
+		_settings_overlay.visible = false
+	)
+	vbox.add_child(close_btn)
+
+
+func open_settings() -> void:
+	_bgm_slider.set_value_no_signal(roundf(AudioManager.bgm_volume * 100.0))
+	_bgm_val_label.text = "%d%%" % int(roundf(AudioManager.bgm_volume * 100.0))
+	_sfx_slider.set_value_no_signal(roundf(AudioManager.sfx_volume * 100.0))
+	_sfx_val_label.text = "%d%%" % int(roundf(AudioManager.sfx_volume * 100.0))
+	_mute_check.set_pressed_no_signal(AudioManager.is_muted())
+	_crt_check.set_pressed_no_signal(_crt_enabled)
+	_settings_overlay.visible = true
 
 
 func _build_end_overlay() -> void:
@@ -476,16 +693,144 @@ func _build_end_overlay() -> void:
 	_end_stats.add_theme_font_size_override("font_size", 18)
 	vbox.add_child(_end_stats)
 
+	_endless_btn = Button.new()
+	_endless_btn.text = "★ 继续维护正义！（无限模式） ★"
+	_endless_btn.custom_minimum_size = Vector2(310, 48)
+	_endless_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_endless_btn.add_theme_font_size_override("font_size", 18)
+	_endless_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.18, 0.42, 0.85), Color(1.0, 0.88, 0.35), 6, 3))
+	_endless_btn.add_theme_stylebox_override("hover", _make_panel_style(Color(0.26, 0.54, 0.96), Color.WHITE, 6, 3))
+	_endless_btn.pressed.connect(func() -> void:
+		_end_overlay.visible = false
+		continue_endless_requested.emit()
+	)
+	vbox.add_child(_endless_btn)
+
 	var btn := Button.new()
-	btn.text = "再来一局 (R)"
-	btn.custom_minimum_size = Vector2(220, 48)
+	btn.text = "再次训练 (R)"
+	btn.custom_minimum_size = Vector2(240, 46)
 	btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	btn.add_theme_font_size_override("font_size", 20)
-	btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.92, 0.24, 0.30), Color(1.0, 0.88, 0.35), 10, 3))
+	btn.add_theme_font_size_override("font_size", 19)
+	btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.92, 0.24, 0.30), Color(1.0, 0.88, 0.35), 6, 3))
 	btn.pressed.connect(func() -> void:
 		restart_requested.emit()
 	)
 	vbox.add_child(btn)
+
+	var sub_row := HBoxContainer.new()
+	sub_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	sub_row.add_theme_constant_override("separation", 12)
+	vbox.add_child(sub_row)
+
+	var base_btn := Button.new()
+	base_btn.text = "回到正义V基地"
+	base_btn.custom_minimum_size = Vector2(170, 40)
+	base_btn.add_theme_font_size_override("font_size", 15)
+	base_btn.pressed.connect(func() -> void:
+		return_to_base_requested.emit()
+	)
+	sub_row.add_child(base_btn)
+
+	var rec_btn := Button.new()
+	rec_btn.text = "★ 查看战绩榜"
+	rec_btn.custom_minimum_size = Vector2(150, 40)
+	rec_btn.add_theme_font_size_override("font_size", 15)
+	rec_btn.pressed.connect(open_records)
+	sub_row.add_child(rec_btn)
+
+
+func _build_records_overlay() -> void:
+	_records_overlay = ColorRect.new()
+	_records_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_records_overlay.color = Color(0.04, 0.04, 0.10, 0.82)
+	_records_overlay.visible = false
+	_root.add_child(_records_overlay)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_records_overlay.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.13, 0.12, 0.22, 0.98), Color(1.0, 0.84, 0.28), 6, 3))
+	center.add_child(panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.custom_minimum_size = Vector2(620, 420)
+	vbox.add_theme_constant_override("separation", 10)
+	panel.add_child(vbox)
+
+	var header := Label.new()
+	header.text = "★ 正义V基地 · 英雄战绩榜 ★"
+	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	header.add_theme_font_size_override("font_size", 24)
+	header.add_theme_color_override("font_color", Color(1.0, 0.88, 0.32))
+	vbox.add_child(header)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(scroll)
+
+	_records_list = VBoxContainer.new()
+	_records_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_records_list.add_theme_constant_override("separation", 6)
+	scroll.add_child(_records_list)
+
+	var close_btn := Button.new()
+	close_btn.text = "返回"
+	close_btn.custom_minimum_size = Vector2(180, 40)
+	close_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	close_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.92, 0.24, 0.30), Color(1.0, 0.88, 0.35), 6, 2))
+	close_btn.pressed.connect(func() -> void:
+		_records_overlay.visible = false
+	)
+	vbox.add_child(close_btn)
+
+
+func open_records() -> void:
+	for child in _records_list.get_children():
+		child.queue_free()
+	var records: Array = GameData.load_run_records()
+	if records.is_empty():
+		var empty_lbl := Label.new()
+		empty_lbl.text = "暂无训练战绩，快去出击创下第一条记录吧！"
+		empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		empty_lbl.add_theme_font_size_override("font_size", 16)
+		empty_lbl.add_theme_color_override("font_color", Color(0.80, 0.84, 0.92))
+		_records_list.add_child(empty_lbl)
+	else:
+		for i in range(records.size()):
+			var rec: Dictionary = records[i]
+			var secs_total: int = int(float(rec.get("elapsed", 0.0)))
+			var time_str: String = "%02d:%02d" % [secs_total / 60, secs_total % 60]
+			var diff_str: String = "困难" if bool(rec.get("hard", false)) else "普通"
+			var row_lbl := Label.new()
+			row_lbl.text = "#%02d  [%s | %s]  击倒 %d  ·  LV.%d  ·  时长 %s  (%s)" % [
+				i + 1,
+				rec.get("tag", "训练结束"),
+				diff_str,
+				int(rec.get("kills", 0)),
+				int(rec.get("level", 1)),
+				time_str,
+				rec.get("date", ""),
+			]
+			row_lbl.add_theme_font_size_override("font_size", 15)
+			row_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.42) if i == 0 else Color(0.92, 0.94, 0.98))
+			_records_list.add_child(row_lbl)
+	_records_overlay.visible = true
+
+
+func hide_title_overlay() -> void:
+	_title_overlay.visible = false
+
+
+func set_difficulty_ui(is_hard: bool) -> void:
+	_hard_mode = is_hard
+	if _hard_mode:
+		_diff_btn.text = "当前难度：★ 困难特训 ★（怪更强更密）"
+		_diff_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.38, 0.14, 0.18), Color(1.0, 0.42, 0.32), 4, 2))
+	else:
+		_diff_btn.text = "当前难度：普通模式（点击切换困难）"
+		_diff_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.18, 0.24, 0.34), Color(0.45, 0.82, 1.0), 4, 2))
 
 
 func update_hp(cur: float, max_val: float) -> void:
@@ -539,7 +884,17 @@ func show_ult_banner(text: String) -> void:
 	_ult_banner_timer = 1.45
 
 
-func update_loadout(weapons: Dictionary, evolved: Dictionary, passives: Dictionary) -> void:
+func trigger_lights_out(duration: float) -> void:
+	_darkness_timer = maxf(_darkness_timer, duration)
+
+
+func update_spotlight_uv(uv: Vector2, aspect: float) -> void:
+	if _darkness_mat != null:
+		_darkness_mat.set_shader_parameter("spotlight_uv", uv)
+		_darkness_mat.set_shader_parameter("aspect_ratio", aspect)
+
+
+func update_loadout(weapons: Dictionary, evolved: Dictionary, passives: Dictionary, supports: Dictionary = {}) -> void:
 	for child in _weapon_bar.get_children():
 		child.queue_free()
 	for wid in weapons.keys():
@@ -560,6 +915,73 @@ func update_loadout(weapons: Dictionary, evolved: Dictionary, passives: Dictiona
 			"Lv%d" % int(passives[pid]),
 			Color(0.95, 0.65, 0.25)
 		))
+
+	for child in _support_bar.get_children():
+		child.queue_free()
+	_support_cd_bars.clear()
+	for sid in supports.keys():
+		var sdata: Dictionary = GameData.SUPPORTS[sid]
+		_support_bar.add_child(_make_support_badge(
+			sid,
+			sdata["icon"],
+			"援%d" % int(supports[sid]),
+			sdata.get("short_tag", ""),
+			sdata["color"]
+		))
+
+
+func _make_support_badge(sid: String, icon_path: String, text_val: String, short_tag: String, border_col: Color) -> PanelContainer:
+	var slot := PanelContainer.new()
+	slot.add_theme_stylebox_override("panel", _make_panel_style(Color(0.16, 0.14, 0.24, 0.88), border_col, 4, 2))
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 3)
+	slot.add_child(vb)
+
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 4)
+	vb.add_child(hb)
+
+	var icon := TextureRect.new()
+	icon.custom_minimum_size = Vector2(26, 26)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	if ResourceLoader.exists(icon_path):
+		icon.texture = load(icon_path)
+	hb.add_child(icon)
+
+	var info_vb := VBoxContainer.new()
+	info_vb.add_theme_constant_override("separation", 0)
+	hb.add_child(info_vb)
+
+	var lbl := Label.new()
+	lbl.text = text_val
+	lbl.add_theme_font_size_override("font_size", 11)
+	info_vb.add_child(lbl)
+
+	var tag_lbl := Label.new()
+	tag_lbl.text = short_tag
+	tag_lbl.add_theme_font_size_override("font_size", 10)
+	tag_lbl.add_theme_color_override("font_color", border_col)
+	info_vb.add_child(tag_lbl)
+
+	var bar := ProgressBar.new()
+	bar.custom_minimum_size = Vector2(72, 6)
+	bar.show_percentage = false
+	bar.max_value = 100.0
+	bar.value = 100.0
+	bar.add_theme_stylebox_override("background", _make_bar_style(Color(0.12, 0.10, 0.18), 2))
+	bar.add_theme_stylebox_override("fill", _make_bar_style(border_col, 2))
+	vb.add_child(bar)
+	_support_cd_bars[sid] = bar
+	return slot
+
+
+func update_support_cooldowns(ratios: Dictionary) -> void:
+	for sid in ratios.keys():
+		if _support_cd_bars.has(sid):
+			var bar: ProgressBar = _support_cd_bars[sid] as ProgressBar
+			if is_instance_valid(bar):
+				bar.value = clampf(float(ratios[sid]), 0.0, 1.0) * 100.0
 
 
 func _make_icon_badge(icon_path: String, text_val: String, border_col: Color) -> PanelContainer:
@@ -584,11 +1006,13 @@ func _make_icon_badge(icon_path: String, text_val: String, border_col: Color) ->
 	return slot
 
 
-func show_boss_bar(boss_name: String, max_hp: float) -> void:
+func show_boss_bar(boss_name: String, max_hp: float, warn_text: String = "") -> void:
 	_boss_name_label.text = boss_name
 	_boss_hp_bar.max_value = max_hp
 	_boss_hp_bar.value = max_hp
 	_boss_box.visible = true
+	if warn_text != "":
+		_warning_label.text = warn_text
 	_warning_timer = 2.6
 
 
@@ -599,7 +1023,8 @@ func update_boss_hp(cur: float, max_hp: float) -> void:
 		_boss_box.visible = false
 
 
-func show_upgrade_choices(choices: Array[Dictionary]) -> void:
+func show_upgrade_choices(choices: Array[Dictionary], header_text: String = "★ 升级！选择一项正义强化 ★") -> void:
+	_levelup_header.text = header_text
 	for child in _cards_box.get_children():
 		child.queue_free()
 
@@ -607,7 +1032,7 @@ func show_upgrade_choices(choices: Array[Dictionary]) -> void:
 		var is_evo: bool = bool(choice.get("is_evolve", false))
 		var border_col: Color = Color(1.0, 0.85, 0.22) if is_evo else choice.get("color", Color.WHITE)
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(240, 260)
+		btn.custom_minimum_size = Vector2(276, 300)
 		btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.15, 0.13, 0.24, 0.96), border_col, 14, 4 if is_evo else 3))
 		btn.add_theme_stylebox_override("hover", _make_panel_style(Color(0.24, 0.20, 0.36, 0.98), Color.WHITE, 14, 4))
 
@@ -668,17 +1093,24 @@ func show_upgrade_choices(choices: Array[Dictionary]) -> void:
 
 func set_pause_visible(vis: bool) -> void:
 	_pause_overlay.visible = vis
+	if not vis:
+		_settings_overlay.visible = false
 
 
-func show_end_screen(victory: bool, elapsed: float, kills: int, level: int) -> void:
+func show_end_screen(victory: bool, elapsed: float, kills: int, level: int, endless_wave: int = 0) -> void:
 	var mins: int = int(elapsed) / 60
 	var secs: int = int(elapsed) % 60
+	_endless_btn.visible = victory
 	if victory:
 		_end_title.text = "★ 绝对正义 · 胜利通关！ ★"
 		_end_title.add_theme_color_override("font_color", Color(1.0, 0.88, 0.28))
+	elif endless_wave > 0:
+		_end_title.text = "★ 无限正义 · 荣光落幕 ★"
+		_end_title.add_theme_color_override("font_color", Color(1.0, 0.72, 0.32))
 	else:
 		_end_title.text = "特训失败… 下次一定赢！"
 		_end_title.add_theme_color_override("font_color", Color(1.0, 0.42, 0.45))
 
-	_end_stats.text = "战斗时长：%02d:%02d\n击倒敌人：%d\n最终等级：LV.%d" % [mins, secs, kills, level]
+	var extra: String = ("\n无限模式击破 Boss 波次：%d" % endless_wave) if endless_wave > 0 else ""
+	_end_stats.text = "战斗时长：%02d:%02d\n击倒敌人：%d\n最终等级：LV.%d%s" % [mins, secs, kills, level, extra]
 	_end_overlay.visible = true

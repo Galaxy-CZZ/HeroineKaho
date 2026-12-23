@@ -1,6 +1,6 @@
 extends Node
 
-## 全局音频管理：SFX 播放器池 + 音高递增 + 前奏/正文零间隙无缝循环 BGM
+## 全局音频管理：SFX 播放器池 + 音高递增 + 前奏/正文零间隙无缝循环 BGM + 音乐/音效独立音量持久化
 
 const SFX_PATHS: Dictionary = {
 	"sword": "res://assets/audio/sfx_sword.wav",
@@ -19,7 +19,12 @@ const SFX_PATHS: Dictionary = {
 
 const BGM_INTRO_PATH: String = "res://assets/audio/bgm_intro.wav"
 const BGM_LOOP_PATH: String = "res://assets/audio/bgm_loop.wav"
+const SETTINGS_PATH: String = "user://settings.cfg"
 const POOL_SIZE: int = 16
+const BASE_BGM_DB: float = -6.0
+
+var bgm_volume: float = 0.80 # 0.0 .. 1.0
+var sfx_volume: float = 0.85 # 0.0 .. 1.0
 
 var _sfx_streams: Dictionary = {}
 var _pool: Array[AudioStreamPlayer] = []
@@ -35,6 +40,8 @@ var _muted: bool = false
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_load_settings()
+
 	for key in SFX_PATHS:
 		var path: String = SFX_PATHS[key]
 		if ResourceLoader.exists(path):
@@ -48,9 +55,9 @@ func _ready() -> void:
 
 	_bgm_player = AudioStreamPlayer.new()
 	_bgm_player.bus = "Master"
-	_bgm_player.volume_db = -9.0
 	_bgm_player.finished.connect(_on_bgm_finished)
 	add_child(_bgm_player)
+	_apply_bgm_volume()
 
 	if ResourceLoader.exists(BGM_INTRO_PATH):
 		_bgm_intro_stream = load(BGM_INTRO_PATH)
@@ -69,6 +76,42 @@ func _ready() -> void:
 			_bgm_loop_stream = raw_loop
 
 	_start_bgm()
+
+
+func _load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) == OK:
+		bgm_volume = clampf(float(cfg.get_value("audio", "bgm_volume", 0.80)), 0.0, 1.0)
+		sfx_volume = clampf(float(cfg.get_value("audio", "sfx_volume", 0.85)), 0.0, 1.0)
+		_muted = bool(cfg.get_value("audio", "muted", false))
+
+
+func save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("audio", "bgm_volume", bgm_volume)
+	cfg.set_value("audio", "sfx_volume", sfx_volume)
+	cfg.set_value("audio", "muted", _muted)
+	cfg.save(SETTINGS_PATH)
+
+
+func _apply_bgm_volume() -> void:
+	if _bgm_player == null:
+		return
+	if _muted or bgm_volume <= 0.001:
+		_bgm_player.volume_db = -80.0
+	else:
+		_bgm_player.volume_db = BASE_BGM_DB + linear_to_db(bgm_volume)
+
+
+func set_bgm_volume(val: float) -> void:
+	bgm_volume = clampf(val, 0.0, 1.0)
+	_apply_bgm_volume()
+	save_settings()
+
+
+func set_sfx_volume(val: float) -> void:
+	sfx_volume = clampf(val, 0.0, 1.0)
+	save_settings()
 
 
 func _start_bgm() -> void:
@@ -104,6 +147,7 @@ func _on_bgm_finished() -> void:
 
 func set_muted(muted: bool) -> void:
 	_muted = muted
+	_apply_bgm_volume()
 	if _muted:
 		_bgm_player.stop()
 		for p in _pool:
@@ -114,6 +158,7 @@ func set_muted(muted: bool) -> void:
 			_bgm_player.play()
 		else:
 			_start_bgm()
+	save_settings()
 
 
 func toggle_muted() -> bool:
@@ -126,12 +171,12 @@ func is_muted() -> bool:
 
 
 func play_sfx(key: String, volume_db: float = -6.0, pitch_scale: float = 1.0) -> void:
-	if _muted or not _sfx_streams.has(key):
+	if _muted or sfx_volume <= 0.001 or not _sfx_streams.has(key):
 		return
 	var p: AudioStreamPlayer = _pool[_pool_idx]
 	_pool_idx = (_pool_idx + 1) % POOL_SIZE
 	p.stream = _sfx_streams[key]
-	p.volume_db = volume_db
+	p.volume_db = volume_db + linear_to_db(sfx_volume)
 	p.pitch_scale = pitch_scale
 	p.play()
 

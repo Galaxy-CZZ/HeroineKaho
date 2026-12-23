@@ -25,7 +25,7 @@ var base_pickup_radius: float = 115.0
 
 var level: int = 1
 var current_exp: int = 0
-var exp_to_next: int = 40
+var exp_to_next: int = 60
 
 var damage_mult: float = 1.0
 var cooldown_mult: float = 1.0
@@ -45,16 +45,26 @@ var _dash_timer: float = 0.0
 var _dash_cd: float = 0.0
 var _dash_dir: Vector2 = Vector2.RIGHT
 var _ghost_timer: float = 0.0
+var _dash_hit_ids: Dictionary = {}
 
 # 主动技能 2：果穗大招「絶対正義 EVERY DAY!!」 (Space / E)
 var _ult_charge: float = 35.0 # 开局预充 35% 方便玩家更快体验
 var _awaken_timer: float = 0.0
+
+# 外部力场（甘奈飓风推力 / 制作人 Charming 吸引）、定身控制与夏叶支援 Buff
+var _external_vel: Vector2 = Vector2.ZERO
+var _root_timer: float = 0.0
+var _root_immune_timer: float = 0.0
+var _root_label: Label = null
+var _natsuha_buff_timer: float = 0.0
+var _natsuha_dmg_bonus: float = 0.0
 
 @onready var visual: Node2D = $Visual
 @onready var sprite: Sprite2D = $Visual/Sprite2D
 @onready var pickup_area: Area2D = $PickupArea
 @onready var pickup_col: CollisionShape2D = $PickupArea/CollisionShape2D
 @onready var weapon_manager: Node2D = $WeaponManager
+@onready var support_manager: Node2D = $SupportManager
 @onready var camera: Camera2D = $Camera2D
 
 
@@ -72,6 +82,18 @@ func _ready() -> void:
 	camera.limit_right = int(half.x)
 	camera.limit_top = int(-half.y)
 	camera.limit_bottom = int(half.y)
+
+	# 制作人名片定身提示字
+	_root_label = Label.new()
+	_root_label.text = "名片定身！(Shift挣脱)"
+	_root_label.position = Vector2(-88, -86)
+	_root_label.add_theme_font_size_override("font_size", 15)
+	_root_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.30))
+	_root_label.add_theme_color_override("font_outline_color", Color(0.15, 0.08, 0.12))
+	_root_label.add_theme_constant_override("outline_size", 4)
+	_root_label.visible = false
+	_root_label.z_index = 25
+	add_child(_root_label)
 
 	hp_changed.emit(hp, max_hp)
 	exp_changed.emit(current_exp, exp_to_next, level)
@@ -111,15 +133,30 @@ func _physics_process(delta: float) -> void:
 		_ult_charge = minf(ULT_MAX_CHARGE, _ult_charge + 2.5 * delta)
 		ult_state_changed.emit(_ult_charge, ULT_MAX_CHARGE, 0.0)
 
-	# 受击闪烁 / 觉醒金色光环
+	if _natsuha_buff_timer > 0.0:
+		_natsuha_buff_timer = maxf(0.0, _natsuha_buff_timer - delta)
+	if _root_immune_timer > 0.0:
+		_root_immune_timer = maxf(0.0, _root_immune_timer - delta)
+	if _root_timer > 0.0:
+		_root_timer = maxf(0.0, _root_timer - delta)
+		if _root_label != null:
+			_root_label.visible = _root_timer > 0.0
+		if _root_timer <= 0.0:
+			_root_immune_timer = 2.5
+
+	# 受击闪烁 / 名片定身 / 觉醒金色光环 / 夏叶绿光特训 Buff
 	if _flash_timer > 0.0:
 		_flash_timer -= delta
 		sprite.modulate = Color(1.0, 0.38, 0.38) if int(_flash_timer * 24.0) % 2 == 0 else Color(1.6, 1.6, 1.6)
 		if _flash_timer <= 0.0:
 			sprite.modulate = Color.WHITE
+	elif _root_timer > 0.0:
+		sprite.modulate = Color(1.0, 0.94, 0.55)
 	elif _awaken_timer > 0.0:
 		var pulse: float = 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.018)
 		sprite.modulate = Color(1.0 + 0.25 * pulse, 0.95 + 0.15 * pulse, 0.72 + 0.2 * pulse)
+	elif _natsuha_buff_timer > 0.0:
+		sprite.modulate = Color(0.84, 1.15, 0.90)
 	else:
 		sprite.modulate = Color.WHITE
 
@@ -137,9 +174,14 @@ func _physics_process(delta: float) -> void:
 		if _ghost_timer <= 0.0:
 			_ghost_timer = 0.055
 			_spawn_dash_ghost()
+		_apply_dash_path_damage()
+	elif _root_timer > 0.0:
+		# 被制作人名片定身时无法自主移动（但仍可能受外力吸引，按 Shift 可挣脱）
+		velocity = _external_vel
 	else:
-		velocity = input_vec * (base_speed * move_speed_mult * awaken_speed_bonus)
+		velocity = input_vec * (base_speed * move_speed_mult * awaken_speed_bonus) + _external_vel
 
+	_external_vel = _external_vel.lerp(Vector2.ZERO, 9.0 * delta)
 	move_and_slide()
 
 	# 强制限制果穗在地图围栏边界内
@@ -171,10 +213,31 @@ func _try_dash() -> void:
 	_dash_dir = input_vec.normalized() if input_vec.length_squared() > 0.01 else facing_dir
 	_dash_timer = DASH_DURATION
 	_dash_cd = DASH_COOLDOWN
+	_dash_hit_ids.clear()
+	# 冲刺可立刻挣脱制作人名片定身！
+	if _root_timer > 0.0:
+		_root_timer = 0.0
+		_root_immune_timer = 2.0
+		if _root_label != null:
+			_root_label.visible = false
 	_invuln_timer = maxf(_invuln_timer, DASH_DURATION + 0.08)
 	_ghost_timer = 0.0
 	AudioManager.play_sfx("dagger", -6.0, 1.35)
 	dash_state_changed.emit(_dash_cd, DASH_COOLDOWN)
+
+
+func _apply_dash_path_damage() -> void:
+	var dmg: float = 12.0 * get_damage_mult()
+	var r2: float = 52.0 * 52.0
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if not is_instance_valid(e) or e.get("is_dead") or not e.has_method("take_damage"):
+			continue
+		var eid: int = e.get_instance_id()
+		if _dash_hit_ids.has(eid):
+			continue
+		if global_position.distance_squared_to(e.global_position) <= r2:
+			_dash_hit_ids[eid] = true
+			e.take_damage(dmg, _dash_dir * 165.0, Color(1.0, 0.58, 0.35))
 
 
 func _spawn_dash_ghost() -> void:
@@ -255,7 +318,7 @@ func add_exp(amount: int) -> void:
 	while current_exp >= exp_to_next:
 		current_exp -= exp_to_next
 		level += 1
-		exp_to_next = int(round(40.0 + (level - 1) * 26.0 + pow(level - 1, 1.35) * 8.0))
+		exp_to_next = int(round(60.0 + (level - 1) * 38.0 + pow(level - 1, 1.45) * 12.0))
 		leveled = true
 		leveled_up.emit(level)
 	if leveled:
@@ -286,9 +349,34 @@ func apply_passive(passive_id: String) -> void:
 				_pickup_shape.radius = base_pickup_radius * pickup_radius_mult
 
 
+func apply_root(duration: float) -> void:
+	if is_dead or _dash_timer > 0.0 or _root_immune_timer > 0.0:
+		return
+	_root_timer = maxf(_root_timer, duration)
+	if _root_label != null:
+		_root_label.visible = true
+
+
+func apply_external_force(force: Vector2) -> void:
+	if is_dead or _dash_timer > 0.0:
+		return
+	_external_vel += force
+
+
+func apply_natsuha_buff(duration: float, dmg_bonus: float) -> void:
+	_natsuha_buff_timer = maxf(_natsuha_buff_timer, duration)
+	_natsuha_dmg_bonus = maxf(_natsuha_dmg_bonus, dmg_bonus)
+
+
 func get_damage_mult() -> float:
-	return damage_mult * (1.25 if _awaken_timer > 0.0 else 1.0)
+	var m: float = damage_mult * (1.25 if _awaken_timer > 0.0 else 1.0)
+	if _natsuha_buff_timer > 0.0:
+		m *= (1.0 + _natsuha_dmg_bonus)
+	return m
 
 
 func get_cooldown_mult() -> float:
-	return cooldown_mult * (0.60 if _awaken_timer > 0.0 else 1.0)
+	var m: float = cooldown_mult * (0.60 if _awaken_timer > 0.0 else 1.0)
+	if _natsuha_buff_timer > 0.0:
+		m *= 0.82
+	return m

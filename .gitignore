@@ -1,0 +1,11 @@
+# Godot 4 cache & temporary files
+.godot/
+*.tmp
+*.log
+
+# Exported builds
+build/
+exports/
+*.exe
+*.pck
+*.zip

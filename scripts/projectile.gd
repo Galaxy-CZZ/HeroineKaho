@@ -10,9 +10,13 @@ var speed: float = 500.0
 var direction: Vector2 = Vector2.RIGHT
 var pierce: int = 1
 var lifetime: float = 2.0
+var is_permanent: bool = false
 var hit_color: Color = Color.WHITE
 var spin_speed: float = 0.0
 var knockback: float = 130.0
+var wind_push: float = 0.0
+var root_duration: float = 0.0
+var is_tornado: bool = false
 
 # ORBIT 参数
 var orbit_center: Node2D = null
@@ -49,9 +53,13 @@ func configure(params: Dictionary) -> void:
 	direction = (params.get("direction", Vector2.RIGHT) as Vector2).normalized()
 	pierce = int(params.get("pierce", 1))
 	lifetime = float(params.get("lifetime", 2.0))
+	is_permanent = bool(params.get("is_permanent", false))
 	hit_color = params.get("color", Color.WHITE)
 	spin_speed = float(params.get("spin_speed", 0.0))
 	knockback = float(params.get("knockback", 130.0))
+	wind_push = float(params.get("wind_push", 0.0))
+	root_duration = float(params.get("root_duration", 0.0))
+	is_tornado = bool(params.get("is_tornado", false))
 
 	var tex_path: String = params.get("texture", "res://assets/sprites/proj_laser.png")
 	if ResourceLoader.exists(tex_path):
@@ -81,17 +89,25 @@ func configure(params: Dictionary) -> void:
 	elif mode == Mode.AOE_BURST:
 		_aoe_max_scale = s
 		scale = Vector2(0.25, 0.25)
+	elif is_tornado:
+		rotation = 0.0
 	else:
 		rotation = direction.angle() + float(params.get("angle_offset", 0.0))
 
 
 func _physics_process(delta: float) -> void:
 	_elapsed += delta
-	lifetime -= delta
+	if not is_permanent:
+		lifetime -= delta
 
 	if mode == Mode.LINEAR or mode == Mode.ENEMY_SHOT:
 		global_position += direction * speed * delta
-		if spin_speed != 0.0:
+		if is_tornado:
+			# 龙卷风保持直立平移，通过高频左右翻转与微微摇摆模拟真实疾风旋转感
+			sprite.flip_h = int(_elapsed * 14.0) % 2 == 0
+			sprite.rotation = sin(_elapsed * 16.0) * 0.09
+			sprite.scale.x = 1.0 + sin(_elapsed * 22.0) * 0.10
+		elif spin_speed != 0.0:
 			sprite.rotation += spin_speed * delta
 	elif mode == Mode.ORBIT:
 		if orbit_center == null or not is_instance_valid(orbit_center):
@@ -123,7 +139,7 @@ func _physics_process(delta: float) -> void:
 		if lifetime < 0.25:
 			modulate.a = clampf(lifetime / 0.25, 0.0, 1.0)
 
-	if lifetime <= 0.0:
+	if not is_permanent and lifetime <= 0.0:
 		queue_free()
 
 
@@ -131,7 +147,12 @@ func _on_body_entered(body: Node2D) -> void:
 	if mode == Mode.ENEMY_SHOT:
 		if body.is_in_group("player") and body.has_method("take_damage"):
 			body.take_damage(damage)
-			queue_free()
+			if wind_push > 0.0 and body.has_method("apply_external_force"):
+				body.apply_external_force(direction * wind_push)
+			if root_duration > 0.0 and body.has_method("apply_root"):
+				body.apply_root(root_duration)
+			if wind_push <= 0.0:
+				queue_free()
 		return
 
 	if mode == Mode.AOE_BURST:
@@ -158,7 +179,7 @@ func _try_hit_enemy(body: Node2D) -> void:
 	body.take_damage(damage, kb_dir * knockback, hit_color)
 
 	if mode == Mode.ORBIT:
-		_hit_enemies[eid] = 0.35
+		_hit_enemies[eid] = 0.85
 	else:
 		_hit_enemies[eid] = true
 		pierce -= 1
