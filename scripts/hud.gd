@@ -913,7 +913,7 @@ func update_loadout(weapons: Dictionary, evolved: Dictionary, passives: Dictiona
 		_passive_bar.add_child(_make_icon_badge(
 			pdata["icon"],
 			"Lv%d" % int(passives[pid]),
-			Color(0.95, 0.65, 0.25)
+			pdata.get("color", Color(0.95, 0.65, 0.25))
 		))
 
 	for child in _support_bar.get_children():
