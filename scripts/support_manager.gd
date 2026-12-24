@@ -43,7 +43,7 @@ func add_or_upgrade(support_id: String) -> void:
 		var data: Dictionary = GameData.SUPPORTS[support_id]
 		if ResourceLoader.exists(data["icon"]):
 			sp.texture = load(data["icon"])
-		sp.scale = Vector2(0.46, 0.46)
+		sp.scale = Vector2(0.38, 0.38)
 		sp.z_index = 6
 		add_child(sp)
 		_sprites[support_id] = sp
@@ -93,8 +93,8 @@ func _activate_support(sid: String, lvl: int) -> void:
 		origin = sp.global_position
 		# 发动技能时小弹一下
 		var tw: Tween = sp.create_tween()
-		tw.tween_property(sp, "scale", Vector2(0.60, 0.60), 0.12)
-		tw.tween_property(sp, "scale", Vector2(0.46, 0.46), 0.18)
+		tw.tween_property(sp, "scale", Vector2(0.54, 0.54), 0.12)
+		tw.tween_property(sp, "scale", Vector2(0.38, 0.38), 0.18)
 
 	match sid:
 		"chiyoko":
