@@ -3,9 +3,10 @@
 *.tmp
 *.log
 
-# Exported builds
+# Local export folders (keep docs/ tracked for GitHub Pages)
 build/
+export/
 exports/
+web/
 *.exe
-*.pck
 *.zip
