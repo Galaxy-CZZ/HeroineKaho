@@ -452,7 +452,7 @@ func _build_title_overlay() -> void:
 	menu_row.add_child(records_btn)
 
 	var settings_btn := Button.new()
-	settings_btn.text = "⚙ 音量与画面设置"
+	settings_btn.text = "◆ 音量与画面设置"
 	settings_btn.custom_minimum_size = Vector2(180, 40)
 	settings_btn.add_theme_font_size_override("font_size", 16)
 	settings_btn.pressed.connect(open_settings)
@@ -525,7 +525,7 @@ func _build_pause_overlay() -> void:
 	vbox.add_child(resume_btn)
 
 	var settings_btn := Button.new()
-	settings_btn.text = "⚙ 音量与画面设置"
+	settings_btn.text = "◆ 音量与画面设置"
 	settings_btn.custom_minimum_size = Vector2(200, 44)
 	settings_btn.pressed.connect(open_settings)
 	vbox.add_child(settings_btn)
@@ -568,7 +568,7 @@ func _build_settings_overlay() -> void:
 	panel.add_child(vbox)
 
 	var header := Label.new()
-	header.text = "⚙ 设置"
+	header.text = "◆ 设置"
 	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	header.add_theme_font_size_override("font_size", 24)
 	header.add_theme_color_override("font_color", Color(1.0, 0.88, 0.35))

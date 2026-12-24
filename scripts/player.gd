@@ -318,7 +318,11 @@ func add_exp(amount: int) -> void:
 	while current_exp >= exp_to_next:
 		current_exp -= exp_to_next
 		level += 1
-		exp_to_next = int(round(60.0 + (level - 1) * 38.0 + pow(level - 1, 1.45) * 12.0))
+		var base_req: float = 60.0 + (level - 1) * 38.0 + pow(level - 1, 1.45) * 12.0
+		if level >= 50:
+			var over: float = float(level - 49)
+			base_req += over * 320.0 + pow(over, 1.9) * 220.0
+		exp_to_next = int(round(base_req))
 		leveled = true
 		leveled_up.emit(level)
 	if leveled:

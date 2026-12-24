@@ -443,12 +443,16 @@ func _spawn_enemy_at(enemy_id: String, pos: Vector2) -> Node2D:
 		# 改为温和加法成长（每级 +4.5%），避免与时间曲线叠乘导致后期小怪血量爆炸
 		lvl_bonus = maxf(0.0, float(player.level - 1)) * 0.045
 	var diff: float = (time_scale + lvl_bonus) * (1.28 if hard_mode else 1.0)
+	if endless_mode and not is_boss_id:
+		# 无限模式下小怪血量按波次指数陡增（每波 ×1.28），确保后期压迫感持续拉高
+		var wave_scale: float = pow(1.28, float(maxi(_endless_boss_wave, 1)))
+		diff *= wave_scale
 	enemies_node.add_child(e)
 	e.setup(enemy_id, player, diff, pickups_node, effects_node, projectiles_node)
 	if hard_mode:
 		e.contact_damage *= 1.25
 	if endless_mode and _endless_boss_wave > 0:
-		e.contact_damage *= (1.0 + _endless_boss_wave * 0.12)
+		e.contact_damage *= (1.0 + _endless_boss_wave * 0.22)
 	e.died.connect(_on_enemy_died)
 	return e
 
